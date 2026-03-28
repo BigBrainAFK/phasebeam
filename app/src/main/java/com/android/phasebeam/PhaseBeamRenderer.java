@@ -65,6 +65,7 @@ public class PhaseBeamRenderer implements GLSurfaceView.Renderer
         private int uParticleScaleLocation;
         private int uParticleXOffsetLocation;
         private int uParticleTextureLocaiton;
+        private float animationSpeed = 0.25f;
     //endregion
 
     public PhaseBeamRenderer(Context context)
@@ -110,15 +111,20 @@ public class PhaseBeamRenderer implements GLSurfaceView.Renderer
         {
             particleManager.setXOffset(xOffset);
         }
+
+        public void setAnimationSpeed(float ps)
+        {
+            animationSpeed = Math.max(0f, Math.min(4f, ps));
+        }
     //endregion
 
     //region Draw handling
         @Override
         public void onDrawFrame(GL10 gl)
         {
-            long endTime = SystemClock.uptimeMillis();
-            long deltaTime = endTime - startTime;
-            startTime = SystemClock.uptimeMillis();
+            long now = SystemClock.uptimeMillis();
+            long deltaTimeMs = Math.max(0, Math.min(100, now - startTime));
+            startTime = now;
 
             GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT);
 
@@ -126,7 +132,7 @@ public class PhaseBeamRenderer implements GLSurfaceView.Renderer
             drawBackground();
 
             // Update and draw dots
-            particleManager.updateParticles(deltaTime);
+            particleManager.updateParticles((long)(deltaTimeMs * animationSpeed));
             drawParticle(particleManager.getParticleData(), dotVboId, dotTextureId);
             drawParticle(particleManager.getBeamData(), beamVboId, beamTextureId);
         }
