@@ -24,9 +24,11 @@ public class ParticleManager
     //endregion
 
     //region Dimensional data
-        public float xOffset = 0.5f;
-        private static float oldXOffset = 0.5f;
-        private static float newXOffset = 0.5f;
+        // Set from the UI thread. The old/new values are per wallpaper instance: as statics the
+        // preview and the real wallpaper would toggle each other's "is scrolling" state.
+        public volatile float xOffset = 0.5f;
+        private float oldXOffset = 0.5f;
+        private float newXOffset = 0.5f;
         public float backgroundXOffset = 0.0f;
         public float particleXOffset = 0.0f;
     //endregion
