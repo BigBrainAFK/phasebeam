@@ -7,7 +7,6 @@ import android.content.Context;
 import android.content.res.Resources;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
-import android.opengl.Matrix;
 import android.os.Build;
 import android.util.Log;
 
@@ -66,9 +65,6 @@ public class PhaseBeamRenderer implements GLSurfaceView.Renderer
         private int dotTextureId;
         private int beamTextureId;
 
-        // Projection matrix
-        private final float[] mvpMatrix = new float[16];
-
         // Scaling factor
         private float scaleSize;
 
@@ -79,7 +75,6 @@ public class PhaseBeamRenderer implements GLSurfaceView.Renderer
 
         // Particle program locations
         private int aParticlePositionLocation;
-        private int uParticleMVPMatrixLocation;
         private int uParticleScaleLocation;
         private int uParticleXOffsetLocation;
         private int uParticleTextureLocation;
@@ -125,7 +120,6 @@ public class PhaseBeamRenderer implements GLSurfaceView.Renderer
         public void onSurfaceChanged(GL10 gl, int width, int height)
         {
             GLES20.glViewport(0, 0, width, height);
-            setupProjectionMatrix(width, height);
             scaleSize = densityDPI / 240.0f;
         }
 
@@ -226,13 +220,11 @@ public class PhaseBeamRenderer implements GLSurfaceView.Renderer
 
             // Fetch shader locations as Mali/Adreno sort these differently
             aParticlePositionLocation = GLES20.glGetAttribLocation(particleProgramId, "aPosition");
-            uParticleMVPMatrixLocation = GLES20.glGetUniformLocation(particleProgramId, "uMVPMatrix");
             uParticleScaleLocation = GLES20.glGetUniformLocation(particleProgramId, "uScaleSize");
             uParticleXOffsetLocation = GLES20.glGetUniformLocation(particleProgramId, "uXOffset");
             uParticleTextureLocation = GLES20.glGetUniformLocation(particleProgramId, "uTexture");
 
             Log.d(TAG, "particle position location: " + aParticlePositionLocation);
-            Log.d(TAG, "particle matrix location: " + uParticleMVPMatrixLocation);
             Log.d(TAG, "particle scale location: " + uParticleScaleLocation);
             Log.d(TAG, "particle offset location: " + uParticleXOffsetLocation);
             Log.d(TAG, "particle texture location: " + uParticleTextureLocation);
@@ -328,9 +320,6 @@ public class PhaseBeamRenderer implements GLSurfaceView.Renderer
             }
 
             GLES20.glEnableVertexAttribArray(aParticlePositionLocation);
-
-            // Pass view matrix
-            GLES20.glUniformMatrix4fv(uParticleMVPMatrixLocation, 1, false, mvpMatrix, 0);
 
             // Pass scale size
             GLES20.glUniform1f(uParticleScaleLocation, scaleSize);
@@ -469,24 +458,5 @@ public class PhaseBeamRenderer implements GLSurfaceView.Renderer
             return textureHandle[0];
         }
 
-        private void setupProjectionMatrix(int width, int height)
-        {
-            float aspectRatio;
-            if (width > height)
-            {
-                aspectRatio = (float) height / width;
-                Matrix.frustumM(mvpMatrix, 0, -aspectRatio, aspectRatio, -1.0f, 1.0f, 1.0f, 100.0f);
-            }
-            else
-            {
-                aspectRatio = (float) width / height;
-                Matrix.frustumM(mvpMatrix, 0, -1.0f, 1.0f, -aspectRatio, aspectRatio, 1.0f, 100.0f);
-            }
-
-            // Apply additional transformations like the original code
-            Matrix.rotateM(mvpMatrix, 0, 180.0f, 0.0f, 1.0f, 0.0f);
-            Matrix.scaleM(mvpMatrix, 0, -1.0f, 1.0f, 1.0f);
-            Matrix.translateM(mvpMatrix, 0, 0.0f, 0.0f, 1.0f);
-        }
     //endregion
 }

@@ -2,7 +2,6 @@ precision highp float;
 
 attribute vec3 aPosition;
 
-uniform mat4 uMVPMatrix;
 uniform float uScaleSize;
 uniform float uXOffset;
 
@@ -17,6 +16,8 @@ void main() {
     objPos.z = 0.0;
     objPos.x = objPos.x - uXOffset * tmpPointSize / 100.0;
 
-    gl_Position = uMVPMatrix * objPos;
+    // Like the original, positions are used as they are (-1 .. 1 across the screen on both axes).
+    // It did set up a projection matrix, but this shader never used it.
+    gl_Position = objPos;
     gl_PointSize = tmpPointSize * uScaleSize;
 }
