@@ -1,24 +1,13 @@
-buildscript {
-    repositories {
-    	google()
-        mavenCentral()
-    }
-    dependencies {
-        classpath 'com.android.tools.build:gradle:8.8.0'
-    }
+plugins {
+    id 'com.android.application' version '9.5.3' apply false
 }
 
-allprojects {
-    repositories {
-        google()
-        mavenCentral()
-    }
-
-    tasks.withType(JavaCompile) {
+subprojects {
+    tasks.withType(JavaCompile).configureEach {
         options.compilerArgs << "-Xlint:unchecked" << "-Xlint:deprecation"
     }
 }
 
-task clean(type: Delete) {
+tasks.register('clean', Delete) {
     delete rootProject.layout.buildDirectory
 }

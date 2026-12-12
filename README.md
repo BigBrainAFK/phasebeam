@@ -4,15 +4,16 @@ This is PhaseBeam which was made around Android JB/ICS and originally contained 
 
 As the original is available at the [Android git](https://android.googlesource.com/platform/packages/wallpapers/PhaseBeam/+/5041572599603371f09640388511a747a5894660) I chose to make a repo and convert it so I can just hit recompile if ever needed.
 
-Right now the configuring is minimum API 9 (Gingerbread 2.3.0 – 2.3.2) with target API 35 (Vanilla Ice Cream 15) (way more range than the original).
+Right now the configuring is minimum API 8 (Froyo 2.2, the first version with OpenGL ES 2.0 Java bindings) with target API 37 (Android 17) (way more range than the original).
+API 8 draws with client side vertex arrays, API 9 and newer use VBOs.
 I only was able to test it with API 10 (Gingerbread (MR1) 2.3.3 - 2.3.7) and there may also be context switching issues as GLES context preservation is only available since Honeycomb (Android 3.0).
 
-It should run on basically any Android phone out there as I explicitly let it build with all architectures (at least I think that what the setting in gradle does).
+It should run on basically any Android phone out there: the app is pure Java/OpenGL ES without native code, so it is not tied to any CPU architecture.
 
 ## Compilation
 
-Just get the official Android Studio IDE and install the API level 35 SDK.
-You may need to install Java 17
+Just get the official Android Studio IDE and install the API level 37 SDK (Gradle downloads it on the first build if missing).
+The build uses Android Gradle Plugin 9.5 with Gradle 9.9 and needs Java 17 or newer (`org.gradle.java.home` in `gradle.properties` points at it).
 
 ## Contributing
 
