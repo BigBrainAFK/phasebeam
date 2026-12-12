@@ -50,10 +50,13 @@ public abstract class GLWallpaperService extends WallpaperService
             {
                 if (visible)
                 {
+                    // Don't let the time spent invisible count as one giant simulation step
+                    renderer.onResume();
                     glSurfaceView.onResume();
                 }
                 else
                 {
+                    renderer.onPause();
                     glSurfaceView.onPause();
                 }
             }

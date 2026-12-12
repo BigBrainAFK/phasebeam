@@ -9,7 +9,6 @@ import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.opengl.Matrix;
 import android.os.Build;
-import android.os.SystemClock;
 import android.util.Log;
 
 import java.io.BufferedReader;
@@ -27,11 +26,18 @@ public class PhaseBeamRenderer implements GLSurfaceView.Renderer
 {
     public String TAG = "PhaseBeamRenderer";
 
+    // Longest frame step the simulation will take (two steps of the original). Anything longer
+    // (screen was off, wallpaper was hidden, the GL thread got stalled) is treated as this long,
+    // like the original which simply paused its script while invisible instead of fast-forwarding it.
+    private static final float MAX_FRAME_MS = ParticleManager.REFERENCE_FRAME_MS * 2;
+
     //region Data
         private final Context context;
         private final ParticleManager particleManager = new ParticleManager();
         private int densityDPI;
-        private long startTime = SystemClock.uptimeMillis();
+        private long lastFrameNanos = 0;
+        // Set from the UI thread when the wallpaper becomes visible again
+        private volatile boolean resetFrameTimer = true;
     //endregion
 
     //region OpenGL ES2.0 Data
@@ -89,6 +95,8 @@ public class PhaseBeamRenderer implements GLSurfaceView.Renderer
                 setupParticles();
             }
             catch (Exception ignored) {}
+
+            resetFrameTimer = true;
         }
 
         @Override
@@ -97,6 +105,17 @@ public class PhaseBeamRenderer implements GLSurfaceView.Renderer
             GLES20.glViewport(0, 0, width, height);
             setupProjectionMatrix(width, height);
             scaleSize = densityDPI / 240.0f;
+        }
+
+        /** The wallpaper became visible again: continue where we left off instead of catching up. */
+        public void onResume()
+        {
+            resetFrameTimer = true;
+        }
+
+        /** The wallpaper got hidden. */
+        public void onPause()
+        {
         }
     //endregion
 
@@ -116,9 +135,27 @@ public class PhaseBeamRenderer implements GLSurfaceView.Renderer
         @Override
         public void onDrawFrame(GL10 gl)
         {
-            long endTime = SystemClock.uptimeMillis();
-            long deltaTime = endTime - startTime;
-            startTime = SystemClock.uptimeMillis();
+            final long now = System.nanoTime();
+            float deltaMs;
+
+            if (resetFrameTimer || lastFrameNanos == 0)
+            {
+                resetFrameTimer = false;
+                deltaMs = 0.0f;
+            }
+            else
+            {
+                deltaMs = (now - lastFrameNanos) / 1000000.0f;
+                if (deltaMs < 0.0f)
+                {
+                    deltaMs = 0.0f;
+                }
+                else if (deltaMs > MAX_FRAME_MS)
+                {
+                    deltaMs = MAX_FRAME_MS;
+                }
+            }
+            lastFrameNanos = now;
 
             GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT);
 
@@ -126,7 +163,7 @@ public class PhaseBeamRenderer implements GLSurfaceView.Renderer
             drawBackground();
 
             // Update and draw dots
-            particleManager.updateParticles(deltaTime);
+            particleManager.updateParticles(deltaMs);
             drawParticle(particleManager.getParticleData(), dotVboId, dotTextureId);
             drawParticle(particleManager.getBeamData(), beamVboId, beamTextureId);
         }

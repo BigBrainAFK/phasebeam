@@ -23,6 +23,9 @@ public class ParticleManager
         }
     }
 
+    // Length of one simulation step the movement values were made for
+    static final float REFERENCE_FRAME_MS = 66.0f;
+
     Random random = new Random();
 
     //region Particle data
@@ -141,9 +144,9 @@ public class ParticleManager
         }
     }
 
-    public void updateParticles(long deltaTime)
+    public void updateParticles(float deltaMs)
     {
-        float deltaTimeFactor = deltaTime / 66.0f; // This adjusts it to the designed 15fps or so
+        float deltaTimeFactor = deltaMs / REFERENCE_FRAME_MS; // 1.0 == one step of the original script
 
         for (int i = 0; i < particleCount; i++)
         {
