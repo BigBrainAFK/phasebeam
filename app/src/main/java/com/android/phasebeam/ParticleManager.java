@@ -28,6 +28,7 @@ public class ParticleManager
     //region Dimensional data
         // Set from the UI thread. The old/new values are per wallpaper instance: as statics the
         // preview and the real wallpaper would toggle each other's "is scrolling" state.
+        // Starts at the fixed value the original always drew with
         public volatile float xOffset = 0.5f;
         private float oldXOffset = 0.5f;
         private float newXOffset = 0.5f;
@@ -60,9 +61,13 @@ public class ParticleManager
         return particleCount;
     }
 
-    public void setXOffset(float xOffset)
+    public void setXOffset(float launcherXOffset)
     {
-        this.xOffset = xOffset;
+        // Parallax was planned in the original but never enabled, it always drew with xOffset 0.5
+        // and the dot placement is made for that. Modern launchers report 0 on the first page:
+        // there it keeps the original's look, pages to the right move the dots further left
+        // (bigger ones more) and the background a bit.
+        this.xOffset = 0.5f + launcherXOffset * 0.5f;
     }
 
     private void initializeParticles()
@@ -131,6 +136,7 @@ public class ParticleManager
         final float[] p = particleData;
         final float[] b = beamData;
         final float deltaTimeFactor = deltaMs / REFERENCE_FRAME_MS; // 1.0 == one step of the original script
+        // Like the original's planned code, particles only rise while the offset stands still
         final boolean moving = newXOffset == oldXOffset;
 
         for (int i = 0; i < particleCount; i++)
