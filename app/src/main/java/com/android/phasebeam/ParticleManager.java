@@ -21,7 +21,6 @@ public class ParticleManager
         // DOT_COUNT of the original, for the dots and the beams
         private final int particleCount = 28;
         private final int particleArrayLength = particleCount * PROPERTY_COUNT;
-        private final int particleArrayDataSize = particleArrayLength * 4;
         private final float[] particleData = new float[particleArrayLength];
         private final float[] beamData = new float[particleArrayLength];
     //endregion
@@ -40,11 +39,6 @@ public class ParticleManager
     ParticleManager()
     {
         initializeParticles();
-    }
-
-    public int getParticleArrayDataSize()
-    {
-        return this.particleArrayDataSize;
     }
 
     public float[] getParticleData()

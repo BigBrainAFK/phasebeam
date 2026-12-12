@@ -33,8 +33,14 @@ public class PhaseBeamRenderer implements GLSurfaceView.Renderer
     // VBOs (and the int offset variant of glVertexAttribPointer) are only usable from API 9 on
     private static final boolean USE_VBO = Build.VERSION.SDK_INT >= Build.VERSION_CODES.GINGERBREAD;
 
-    // Bytes per particle / background vertex
-    private static final int PARTICLE_STRIDE = ParticleManager.PROPERTY_COUNT * 4;
+    // Every particle is drawn as a square of two triangles (see dot_vs) instead of a point sprite.
+    // Per vertex: x, y, z of the particle, then the corner of its square (-1 or +1 on both axes).
+    private static final int VERTICES_PER_PARTICLE = 6;
+    private static final int QUAD_VERTEX_FLOATS = ParticleManager.PROPERTY_COUNT + 2;
+    private static final float[] QUAD_CORNERS = { -1, -1,  1, -1,  -1, 1,  -1, 1,  1, -1,  1, 1 };
+
+    // Bytes per particle vertex / background vertex
+    private static final int QUAD_STRIDE = QUAD_VERTEX_FLOATS * 4;
     private static final int BACKGROUND_STRIDE = 5 * 4;
 
     //region Data
@@ -60,6 +66,9 @@ public class PhaseBeamRenderer implements GLSurfaceView.Renderer
         private final FloatBuffer backgroundVertexBuffer;
         private final FloatBuffer dotVertexBuffer;
         private final FloatBuffer beamVertexBuffer;
+        private final float[] dotQuadData;
+        private final float[] beamQuadData;
+        private final int quadDataSize;
 
         // Texture id for particles
         private int dotTextureId;
@@ -68,6 +77,10 @@ public class PhaseBeamRenderer implements GLSurfaceView.Renderer
         // Scaling factor
         private float scaleSize;
 
+        // Size of one pixel in clip space
+        private float pixelSizeX;
+        private float pixelSizeY;
+
         // Background program locations
         private int aBackgroundPositionLocation;
         private int aBackgroundColorLocation;
@@ -75,7 +88,9 @@ public class PhaseBeamRenderer implements GLSurfaceView.Renderer
 
         // Particle program locations
         private int aParticlePositionLocation;
+        private int aParticleCornerLocation;
         private int uParticleScaleLocation;
+        private int uParticlePixelSizeLocation;
         private int uParticleXOffsetLocation;
         private int uParticleTextureLocation;
     //endregion
@@ -87,13 +102,48 @@ public class PhaseBeamRenderer implements GLSurfaceView.Renderer
         backgroundVertexBuffer = allocateFloatBuffer(BackgroundManager.vertexData.length);
         backgroundVertexBuffer.put(BackgroundManager.vertexData).position(0);
 
-        dotVertexBuffer = allocateFloatBuffer(particleManager.getParticleData().length);
-        beamVertexBuffer = allocateFloatBuffer(particleManager.getBeamData().length);
+        final int quadFloats = particleManager.getParticleCount() * VERTICES_PER_PARTICLE * QUAD_VERTEX_FLOATS;
+        quadDataSize = quadFloats * 4;
+        dotQuadData = createQuadData(quadFloats);
+        beamQuadData = createQuadData(quadFloats);
+        dotVertexBuffer = allocateFloatBuffer(quadFloats);
+        beamVertexBuffer = allocateFloatBuffer(quadFloats);
     }
 
     private static FloatBuffer allocateFloatBuffer(int floatCount)
     {
         return ByteBuffer.allocateDirect(floatCount * 4).order(ByteOrder.nativeOrder()).asFloatBuffer();
+    }
+
+    private static float[] createQuadData(int floatCount)
+    {
+        final float[] quads = new float[floatCount];
+
+        // The corners never change, only the particle positions are copied in every frame
+        for (int vertex = 0; vertex * QUAD_VERTEX_FLOATS < floatCount; vertex++)
+        {
+            final int index = vertex * QUAD_VERTEX_FLOATS + ParticleManager.PROPERTY_COUNT;
+            final int corner = (vertex % VERTICES_PER_PARTICLE) * 2;
+            quads[index] = QUAD_CORNERS[corner];
+            quads[index + 1] = QUAD_CORNERS[corner + 1];
+        }
+
+        return quads;
+    }
+
+    private static void updateQuadData(float[] particleData, float[] quads)
+    {
+        int index = 0;
+
+        for (int particle = 0; particle < particleData.length; particle += ParticleManager.PROPERTY_COUNT)
+        {
+            for (int vertex = 0; vertex < VERTICES_PER_PARTICLE; vertex++, index += QUAD_VERTEX_FLOATS)
+            {
+                quads[index + ParticleManager.X] = particleData[particle + ParticleManager.X];
+                quads[index + ParticleManager.Y] = particleData[particle + ParticleManager.Y];
+                quads[index + ParticleManager.Z] = particleData[particle + ParticleManager.Z];
+            }
+        }
     }
 
     //region Surface handling
@@ -121,6 +171,8 @@ public class PhaseBeamRenderer implements GLSurfaceView.Renderer
         {
             GLES20.glViewport(0, 0, width, height);
             scaleSize = densityDPI / 240.0f;
+            pixelSizeX = 2.0f / Math.max(width, 1);
+            pixelSizeY = 2.0f / Math.max(height, 1);
         }
 
         /** The wallpaper became visible again: continue where we left off instead of catching up. */
@@ -184,8 +236,8 @@ public class PhaseBeamRenderer implements GLSurfaceView.Renderer
 
             // Update and draw dots
             particleManager.updateParticles(deltaMs);
-            drawParticle(particleManager.getParticleData(), dotVertexBuffer, dotVboId, dotTextureId);
-            drawParticle(particleManager.getBeamData(), beamVertexBuffer, beamVboId, beamTextureId);
+            drawParticle(particleManager.getParticleData(), dotQuadData, dotVertexBuffer, dotVboId, dotTextureId);
+            drawParticle(particleManager.getBeamData(), beamQuadData, beamVertexBuffer, beamVboId, beamTextureId);
         }
     //endregion
 
@@ -249,12 +301,16 @@ public class PhaseBeamRenderer implements GLSurfaceView.Renderer
 
             // Fetch shader locations as Mali/Adreno sort these differently
             aParticlePositionLocation = GLES20.glGetAttribLocation(particleProgramId, "aPosition");
+            aParticleCornerLocation = GLES20.glGetAttribLocation(particleProgramId, "aCorner");
             uParticleScaleLocation = GLES20.glGetUniformLocation(particleProgramId, "uScaleSize");
+            uParticlePixelSizeLocation = GLES20.glGetUniformLocation(particleProgramId, "uPixelSize");
             uParticleXOffsetLocation = GLES20.glGetUniformLocation(particleProgramId, "uXOffset");
             uParticleTextureLocation = GLES20.glGetUniformLocation(particleProgramId, "uTexture");
 
             Log.d(TAG, "particle position location: " + aParticlePositionLocation);
+            Log.d(TAG, "particle corner location: " + aParticleCornerLocation);
             Log.d(TAG, "particle scale location: " + uParticleScaleLocation);
+            Log.d(TAG, "particle pixel size location: " + uParticlePixelSizeLocation);
             Log.d(TAG, "particle offset location: " + uParticleXOffsetLocation);
             Log.d(TAG, "particle texture location: " + uParticleTextureLocation);
 
@@ -270,16 +326,18 @@ public class PhaseBeamRenderer implements GLSurfaceView.Renderer
                 beamVboId = buffers[1];
 
                 // Allocate storage once, it is refilled with glBufferSubData every frame
+                updateQuadData(particleManager.getParticleData(), dotQuadData);
                 dotVertexBuffer.position(0);
-                dotVertexBuffer.put(particleManager.getParticleData()).position(0);
+                dotVertexBuffer.put(dotQuadData).position(0);
                 GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, dotVboId);
-                GLES20.glBufferData(GLES20.GL_ARRAY_BUFFER, particleManager.getParticleArrayDataSize(),
+                GLES20.glBufferData(GLES20.GL_ARRAY_BUFFER, quadDataSize,
                         dotVertexBuffer, GLES20.GL_DYNAMIC_DRAW);
 
+                updateQuadData(particleManager.getBeamData(), beamQuadData);
                 beamVertexBuffer.position(0);
-                beamVertexBuffer.put(particleManager.getBeamData()).position(0);
+                beamVertexBuffer.put(beamQuadData).position(0);
                 GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, beamVboId);
-                GLES20.glBufferData(GLES20.GL_ARRAY_BUFFER, particleManager.getParticleArrayDataSize(),
+                GLES20.glBufferData(GLES20.GL_ARRAY_BUFFER, quadDataSize,
                         beamVertexBuffer, GLES20.GL_DYNAMIC_DRAW);
                 GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0);
             }
@@ -326,32 +384,46 @@ public class PhaseBeamRenderer implements GLSurfaceView.Renderer
             GLES20.glDisableVertexAttribArray(aBackgroundColorLocation);
         }
 
-        private void drawParticle(float[] particleData, FloatBuffer vertexBuffer, int vboId, int textureId)
+        private void drawParticle(float[] particleData, float[] quadData, FloatBuffer vertexBuffer, int vboId, int textureId)
         {
             // Render particles
             GLES20.glUseProgram(particleProgramId);
 
+            updateQuadData(particleData, quadData);
             vertexBuffer.position(0);
-            vertexBuffer.put(particleData).position(0);
+            vertexBuffer.put(quadData).position(0);
 
             if (USE_VBO)
             {
                 GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, vboId);
-                GLES20.glBufferSubData(GLES20.GL_ARRAY_BUFFER, 0, particleManager.getParticleArrayDataSize(), vertexBuffer);
+                GLES20.glBufferSubData(GLES20.GL_ARRAY_BUFFER, 0, quadDataSize, vertexBuffer);
 
                 // Pass float x, y and z
-                GLES20.glVertexAttribPointer(aParticlePositionLocation, 3, GLES20.GL_FLOAT, false, PARTICLE_STRIDE, 0);
+                GLES20.glVertexAttribPointer(aParticlePositionLocation, 3, GLES20.GL_FLOAT, false, QUAD_STRIDE, 0);
+
+                // Corner x, y
+                GLES20.glVertexAttribPointer(aParticleCornerLocation, 2, GLES20.GL_FLOAT, false, QUAD_STRIDE, ParticleManager.PROPERTY_COUNT * 4);
             }
             else
             {
                 // Pass float x, y and z
-                GLES20.glVertexAttribPointer(aParticlePositionLocation, 3, GLES20.GL_FLOAT, false, PARTICLE_STRIDE, vertexBuffer);
+                vertexBuffer.position(0);
+                GLES20.glVertexAttribPointer(aParticlePositionLocation, 3, GLES20.GL_FLOAT, false, QUAD_STRIDE, vertexBuffer);
+
+                // Corner x, y
+                vertexBuffer.position(ParticleManager.PROPERTY_COUNT);
+                GLES20.glVertexAttribPointer(aParticleCornerLocation, 2, GLES20.GL_FLOAT, false, QUAD_STRIDE, vertexBuffer);
+                vertexBuffer.position(0);
             }
 
             GLES20.glEnableVertexAttribArray(aParticlePositionLocation);
+            GLES20.glEnableVertexAttribArray(aParticleCornerLocation);
 
             // Pass scale size
             GLES20.glUniform1f(uParticleScaleLocation, scaleSize);
+
+            // Pass pixel size
+            GLES20.glUniform2f(uParticlePixelSizeLocation, pixelSizeX, pixelSizeY);
 
             // Pass x offset
             GLES20.glUniform1f(uParticleXOffsetLocation, particleManager.particleXOffset);
@@ -361,9 +433,10 @@ public class PhaseBeamRenderer implements GLSurfaceView.Renderer
             GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, textureId);
             GLES20.glUniform1i(uParticleTextureLocation, 0);
 
-            GLES20.glDrawArrays(GLES20.GL_POINTS, 0, particleManager.getParticleCount());
+            GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, particleManager.getParticleCount() * VERTICES_PER_PARTICLE);
 
             GLES20.glDisableVertexAttribArray(aParticlePositionLocation);
+            GLES20.glDisableVertexAttribArray(aParticleCornerLocation);
 
             if (USE_VBO)
             {
