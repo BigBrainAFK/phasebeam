@@ -199,7 +199,7 @@ public class PhaseBeamRenderer implements GLSurfaceView.Renderer
             // Fetch shader locations as Mali/Adreno sort these differently
             aBackgroundPositionLocation = GLES20.glGetAttribLocation(backgroundProgramId, "aPosition");
             aBackgroundColorLocation = GLES20.glGetAttribLocation(backgroundProgramId, "aColor");
-            uBackgroundXOffsetLocation = GLES20.glGetAttribLocation(backgroundProgramId, "uXOffset");
+            uBackgroundXOffsetLocation = GLES20.glGetUniformLocation(backgroundProgramId, "uXOffset");
 
             Log.d(TAG, "background position location: " + aBackgroundPositionLocation);
             Log.d(TAG, "background color location: " + aBackgroundColorLocation);
