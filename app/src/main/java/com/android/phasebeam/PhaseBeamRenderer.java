@@ -158,6 +158,8 @@ public class PhaseBeamRenderer implements GLSurfaceView.Renderer
             {
                 resetFrameTimer = false;
                 deltaMs = 0.0f;
+                fpsWindowStart = 0; // don't count the paused time in the fps log
+                fpsFrames = 0;
             }
             else
             {
@@ -173,6 +175,8 @@ public class PhaseBeamRenderer implements GLSurfaceView.Renderer
             }
             lastFrameNanos = now;
 
+            logFps(now);
+
             GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT);
 
             particleManager.tickXOffset();
@@ -182,6 +186,31 @@ public class PhaseBeamRenderer implements GLSurfaceView.Renderer
             particleManager.updateParticles(deltaMs);
             drawParticle(particleManager.getParticleData(), dotVertexBuffer, dotVboId, dotTextureId);
             drawParticle(particleManager.getBeamData(), beamVertexBuffer, beamVboId, beamTextureId);
+        }
+    //endregion
+
+    //region Debug
+        // Frame rate log, off by default. Enable with: adb shell setprop log.tag.PhaseBeamFps DEBUG
+        private static final String FPS_TAG = "PhaseBeamFps";
+        private long fpsWindowStart = 0;
+        private int fpsFrames = 0;
+
+        private void logFps(long now)
+        {
+            fpsFrames++;
+            if (fpsWindowStart == 0)
+            {
+                fpsWindowStart = now;
+            }
+            else if (now - fpsWindowStart >= 5000000000L)
+            {
+                if (Log.isLoggable(FPS_TAG, Log.DEBUG))
+                {
+                    Log.d(FPS_TAG, "fps: " + (fpsFrames * 1000000000.0f / (now - fpsWindowStart)));
+                }
+                fpsWindowStart = now;
+                fpsFrames = 0;
+            }
         }
     //endregion
 
