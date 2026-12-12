@@ -4,34 +4,20 @@ import java.util.Random;
 
 public class ParticleManager
 {
-    public static class Particle
-    {
-        float x;
-        float y;
-        float z;
-
-        Particle(float[] data)
-        {
-            x = data[0];
-            y = data[1];
-            z = data[2];
-        }
-
-        public float[] toFloatArray()
-        {
-            return new float[]{x, y, z};
-        }
-    }
+    // Per particle data, also the vertex layout: x, y, z
+    static final int X = 0;
+    static final int Y = 1;
+    static final int Z = 2;
+    static final int PROPERTY_COUNT = 3;
 
     // Length of one simulation step the movement values were made for
     static final float REFERENCE_FRAME_MS = 66.0f;
 
-    Random random = new Random();
+    private final Random random = new Random();
 
     //region Particle data
         private final int particleCount = 26;
-        private final int particlePropertyCount = 3;
-        private final int particleArrayLength = particleCount * particlePropertyCount;
+        private final int particleArrayLength = particleCount * PROPERTY_COUNT;
         private final int particleArrayDataSize = particleArrayLength * 4;
         private final float[] particleData = new float[particleArrayLength];
         private final float[] beamData = new float[particleArrayLength];
@@ -77,14 +63,14 @@ public class ParticleManager
 
     private void initializeParticles()
     {
+        final float[] p = particleData;
+
         for (int i = 0; i < particleCount; i++)
         {
-            int index = i * particlePropertyCount;
+            final int index = i * PROPERTY_COUNT;
 
-            Particle particle = new Particle(new float[particlePropertyCount]);
-
-            particle.x = boundRandom(-1.25f, 1.25f);
-            particle.y = boundRandom(-1.25f, 1.25f);
+            p[index + X] = boundRandom(-1.25f, 1.25f);
+            p[index + Y] = boundRandom(-1.25f, 1.25f);
 
             float z;
 
@@ -103,29 +89,25 @@ public class ParticleManager
             else if (i == 10)
             {
                 z = 24.0f;
-                particle.x = 1.0f;
+                p[index + X] = 1.0f;
             }
             else
             {
                 z = boundRandom(6.0f, 14.0f);
             }
 
-            particle.z = z;
-
-
-            float[] newParticle = particle.toFloatArray();
-            System.arraycopy(newParticle, 0, particleData, index, particlePropertyCount);
+            p[index + Z] = z;
         }
 
-        for(int i = 0; i < particleCount; i++)
-        {
-            int index = i * particlePropertyCount;
+        final float[] b = beamData;
 
-            Particle beam = new Particle(new float[particlePropertyCount]);
+        for (int i = 0; i < particleCount; i++)
+        {
+            final int index = i * PROPERTY_COUNT;
 
             float z;
 
-            if(i < 20)
+            if (i < 20)
             {
                 z = boundRandom(4.0f, 10.0f) / 2.0f;
             }
@@ -134,84 +116,62 @@ public class ParticleManager
                 z = boundRandom(4.0f, 35.0f) / 2.0f;
             }
 
-            beam.x = boundRandom(-1.25f, 1.25f);
-            beam.y = boundRandom(-1.05f, 1.205f);
-
-            beam.z = z;
-
-            float[] newBeam = beam.toFloatArray();
-            System.arraycopy(newBeam, 0, beamData, index, particlePropertyCount);
+            b[index + X] = boundRandom(-1.25f, 1.25f);
+            b[index + Y] = boundRandom(-1.05f, 1.205f);
+            b[index + Z] = z;
         }
     }
 
     public void updateParticles(float deltaMs)
     {
-        float deltaTimeFactor = deltaMs / REFERENCE_FRAME_MS; // 1.0 == one step of the original script
+        final float[] p = particleData;
+        final float[] b = beamData;
+        final float deltaTimeFactor = deltaMs / REFERENCE_FRAME_MS; // 1.0 == one step of the original script
+        final boolean moving = newXOffset == oldXOffset;
 
         for (int i = 0; i < particleCount; i++)
         {
-            int index = i * particlePropertyCount;
+            final int index = i * PROPERTY_COUNT;
 
-            float[] initialRawParticleData = new float[particlePropertyCount];
-            System.arraycopy(particleData, index, initialRawParticleData, 0, particlePropertyCount);
-
-            Particle particle = new Particle(initialRawParticleData);
-
-            float[] initialRawBeamData = new float[particlePropertyCount];
-            System.arraycopy(beamData, index, initialRawBeamData, 0, particlePropertyCount);
-
-            Particle beam = new Particle(initialRawBeamData);
-
-            if(newXOffset == oldXOffset) {
-                if (beam.x / beam.z > 0.5f) {
-                    beam.x = -1.0f;
+            if (moving)
+            {
+                if (b[index + X] / b[index + Z] > 0.5f)
+                {
+                    b[index + X] = -1.0f;
                 }
 
-                if (particle.x / particle.z > 0.5f)
+                if (p[index + X] / p[index + Z] > 0.5f)
                 {
-                    particle.x = -1.0f;
+                    p[index + X] = -1.0f;
                 }
 
-                if (beam.y > 1.05f)
+                if (b[index + Y] > 1.05f)
                 {
-                    beam.y = -1.05f;
-                    beam.x = boundRandom(-1.25f, 1.25f);
+                    b[index + Y] = -1.05f;
+                    b[index + X] = boundRandom(-1.25f, 1.25f);
                 }
                 else
                 {
-                    beam.y += 0.000160f * deltaTimeFactor * beam.z;
+                    b[index + Y] += 0.000160f * deltaTimeFactor * b[index + Z];
                 }
 
-                if (particle.y > 1.25f)
+                if (p[index + Y] > 1.25f)
                 {
-                    particle.y = -1.25f;
-                    particle.x = boundRandom(-1.25f, 1.25f);
+                    p[index + Y] = -1.25f;
+                    p[index + X] = boundRandom(-1.25f, 1.25f);
                 }
                 else
                 {
-                    particle.y += 0.00022f * deltaTimeFactor * particle.z;
+                    p[index + Y] += 0.00022f * deltaTimeFactor * p[index + Z];
                 }
             }
 
-            beam.x += 0.0001f * deltaTimeFactor * beam.z;
+            b[index + X] += 0.0001f * deltaTimeFactor * b[index + Z];
 
-            float[] updatedRawBeamData = beam.toFloatArray();
-            System.arraycopy(updatedRawBeamData, 0, beamData, index, particlePropertyCount);
-
-            // the next beams z value because the renderscript can use pointer magic but we can't
-            if (i < particleCount - 1)
-            {
-                beam.z = beamData[(i + 1) * particlePropertyCount + 2];
-            }
-            else
-            {
-                beam.z = beamData[2];
-            }
-
-            particle.x += 0.0001560f * deltaTimeFactor * beam.z;
-
-            float[] updatedRawParticleData = particle.toFloatArray();
-            System.arraycopy(updatedRawParticleData, 0, particleData, index, particlePropertyCount);
+            // The original moved its beam pointer on before this line, so a dot drifts with the z of
+            // the next beam. The last dot read past the end of the beams there, here it wraps around.
+            final int nextBeam = (i < particleCount - 1) ? index + PROPERTY_COUNT : 0;
+            p[index + X] += 0.0001560f * deltaTimeFactor * b[nextBeam + Z];
         }
 
         particleXOffset = newXOffset;

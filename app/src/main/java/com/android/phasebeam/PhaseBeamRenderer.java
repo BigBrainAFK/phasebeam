@@ -31,6 +31,13 @@ public class PhaseBeamRenderer implements GLSurfaceView.Renderer
     // like the original which simply paused its script while invisible instead of fast-forwarding it.
     private static final float MAX_FRAME_MS = ParticleManager.REFERENCE_FRAME_MS * 2;
 
+    // VBOs (and the int offset variant of glVertexAttribPointer) are only usable from API 9 on
+    private static final boolean USE_VBO = Build.VERSION.SDK_INT >= Build.VERSION_CODES.GINGERBREAD;
+
+    // Bytes per particle / background vertex
+    private static final int PARTICLE_STRIDE = ParticleManager.PROPERTY_COUNT * 4;
+    private static final int BACKGROUND_STRIDE = 5 * 4;
+
     //region Data
         private final Context context;
         private final ParticleManager particleManager = new ParticleManager();
@@ -49,6 +56,11 @@ public class PhaseBeamRenderer implements GLSurfaceView.Renderer
         private int backgroundVboId;
         private int dotVboId;
         private int beamVboId;
+
+        // Client side copies of the vertex data, reused every frame (no per frame allocations)
+        private final FloatBuffer backgroundVertexBuffer;
+        private final FloatBuffer dotVertexBuffer;
+        private final FloatBuffer beamVertexBuffer;
 
         // Texture id for particles
         private int dotTextureId;
@@ -76,6 +88,17 @@ public class PhaseBeamRenderer implements GLSurfaceView.Renderer
     public PhaseBeamRenderer(Context context)
     {
         this.context = context;
+
+        backgroundVertexBuffer = allocateFloatBuffer(BackgroundManager.vertexData.length);
+        backgroundVertexBuffer.put(BackgroundManager.vertexData).position(0);
+
+        dotVertexBuffer = allocateFloatBuffer(particleManager.getParticleData().length);
+        beamVertexBuffer = allocateFloatBuffer(particleManager.getBeamData().length);
+    }
+
+    private static FloatBuffer allocateFloatBuffer(int floatCount)
+    {
+        return ByteBuffer.allocateDirect(floatCount * 4).order(ByteOrder.nativeOrder()).asFloatBuffer();
     }
 
     //region Surface handling
@@ -164,8 +187,8 @@ public class PhaseBeamRenderer implements GLSurfaceView.Renderer
 
             // Update and draw dots
             particleManager.updateParticles(deltaMs);
-            drawParticle(particleManager.getParticleData(), dotVboId, dotTextureId);
-            drawParticle(particleManager.getBeamData(), beamVboId, beamTextureId);
+            drawParticle(particleManager.getParticleData(), dotVertexBuffer, dotVboId, dotTextureId);
+            drawParticle(particleManager.getBeamData(), beamVertexBuffer, beamVboId, beamTextureId);
         }
     //endregion
 
@@ -188,11 +211,13 @@ public class PhaseBeamRenderer implements GLSurfaceView.Renderer
             GLES20.glGenBuffers(1, buffers, 0);
             backgroundVboId = buffers[0];
 
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.GINGERBREAD)
+            if (USE_VBO)
             {
+                // Upload once, the background never changes
+                backgroundVertexBuffer.position(0);
                 GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, backgroundVboId);
-                GLES20.glBufferData(GLES20.GL_ARRAY_BUFFER, BackgroundManager.vertexData.length * 4,
-                        FloatBuffer.wrap(BackgroundManager.vertexData), GLES20.GL_STATIC_DRAW);
+                GLES20.glBufferData(GLES20.GL_ARRAY_BUFFER, BackgroundManager.vertexDataSize,
+                        backgroundVertexBuffer, GLES20.GL_STATIC_DRAW);
             }
 
             // position
@@ -232,15 +257,20 @@ public class PhaseBeamRenderer implements GLSurfaceView.Renderer
             beamVboId = buffers[1];
 
 
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.GINGERBREAD)
+            if (USE_VBO)
             {
+                // Allocate storage once, it is refilled with glBufferSubData every frame
+                dotVertexBuffer.position(0);
+                dotVertexBuffer.put(particleManager.getParticleData()).position(0);
                 GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, dotVboId);
                 GLES20.glBufferData(GLES20.GL_ARRAY_BUFFER, particleManager.getParticleArrayDataSize(),
-                        FloatBuffer.wrap(particleManager.getParticleData()), GLES20.GL_DYNAMIC_DRAW);
+                        dotVertexBuffer, GLES20.GL_DYNAMIC_DRAW);
 
+                beamVertexBuffer.position(0);
+                beamVertexBuffer.put(particleManager.getBeamData()).position(0);
                 GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, beamVboId);
                 GLES20.glBufferData(GLES20.GL_ARRAY_BUFFER, particleManager.getParticleArrayDataSize(),
-                        FloatBuffer.wrap(particleManager.getBeamData()), GLES20.GL_DYNAMIC_DRAW);
+                        beamVertexBuffer, GLES20.GL_DYNAMIC_DRAW);
             }
 
             // Pass float x, y and z
@@ -251,44 +281,26 @@ public class PhaseBeamRenderer implements GLSurfaceView.Renderer
         {
             GLES20.glUseProgram(backgroundProgramId);
 
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.GINGERBREAD)
+            if (USE_VBO)
             {
-                // Bind VBO and enable vertex attributes
                 GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, backgroundVboId);
 
-                int[] bufferSize = new int[1];
-                GLES20.glGetBufferParameteriv(GLES20.GL_ARRAY_BUFFER, GLES20.GL_BUFFER_SIZE, bufferSize, 0);
+                // position x, y
+                GLES20.glVertexAttribPointer(aBackgroundPositionLocation, 2, GLES20.GL_FLOAT, false, BACKGROUND_STRIDE, 0);
 
-                if (bufferSize[0] == 0) {
-                    ByteBuffer nativeByteBuffer = ByteBuffer.allocateDirect(BackgroundManager.vertexDataSize);
-                    nativeByteBuffer.order(ByteOrder.nativeOrder());
-
-                    FloatBuffer backgroundVertexDataBuffer = nativeByteBuffer.asFloatBuffer();
-                    backgroundVertexDataBuffer.put(BackgroundManager.vertexData).position(0);
-
-                    GLES20.glBufferData(GLES20.GL_ARRAY_BUFFER, BackgroundManager.vertexDataSize,
-                            backgroundVertexDataBuffer, GLES20.GL_STATIC_DRAW);
-                }
-
-                // position
-                GLES20.glVertexAttribPointer(aBackgroundPositionLocation, 2, GLES20.GL_FLOAT, false, 20, 0);
-
-                // color
-                GLES20.glVertexAttribPointer(aBackgroundColorLocation, 3, GLES20.GL_FLOAT, false, 20, 8);
+                // color r, g, b
+                GLES20.glVertexAttribPointer(aBackgroundColorLocation, 3, GLES20.GL_FLOAT, false, BACKGROUND_STRIDE, 8);
             }
             else
             {
-                ByteBuffer nativeByteBuffer = ByteBuffer.allocateDirect(BackgroundManager.vertexDataSize);
-                nativeByteBuffer.order(ByteOrder.nativeOrder());
-
-                FloatBuffer backgroundVertexDataBuffer = nativeByteBuffer.asFloatBuffer();
-                backgroundVertexDataBuffer.put(BackgroundManager.vertexData).position(0);
-
                 // position x, y
-                GLES20.glVertexAttribPointer(aBackgroundPositionLocation, 2, GLES20.GL_FLOAT, false, 20, backgroundVertexDataBuffer);
+                backgroundVertexBuffer.position(0);
+                GLES20.glVertexAttribPointer(aBackgroundPositionLocation, 2, GLES20.GL_FLOAT, false, BACKGROUND_STRIDE, backgroundVertexBuffer);
 
                 // color r, g, b
-                GLES20.glVertexAttribPointer(aBackgroundColorLocation, 3, GLES20.GL_FLOAT, false, 20, backgroundVertexDataBuffer.position(2));
+                backgroundVertexBuffer.position(2);
+                GLES20.glVertexAttribPointer(aBackgroundColorLocation, 3, GLES20.GL_FLOAT, false, BACKGROUND_STRIDE, backgroundVertexBuffer);
+                backgroundVertexBuffer.position(0);
             }
 
             // xOffset
@@ -298,40 +310,26 @@ public class PhaseBeamRenderer implements GLSurfaceView.Renderer
             GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, BackgroundManager.vertexCount);
         }
 
-        private void drawParticle(float[] particleData, int vboId, int textureId) {
+        private void drawParticle(float[] particleData, FloatBuffer vertexBuffer, int vboId, int textureId)
+        {
             // Render particles
             GLES20.glUseProgram(particleProgramId);
 
-            ByteBuffer nativeByteBuffer = ByteBuffer.allocateDirect(particleManager.getParticleArrayDataSize());
-            nativeByteBuffer.order(ByteOrder.nativeOrder());
+            vertexBuffer.position(0);
+            vertexBuffer.put(particleData).position(0);
 
-            FloatBuffer particleVertexDataBuffer = nativeByteBuffer.asFloatBuffer();
-            particleVertexDataBuffer.put(particleData).position(0);
-
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.GINGERBREAD)
+            if (USE_VBO)
             {
                 GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, vboId);
-
-                int[] bufferSize = new int[1];
-                GLES20.glGetBufferParameteriv(GLES20.GL_ARRAY_BUFFER, GLES20.GL_BUFFER_SIZE, bufferSize, 0);
-
-                if (bufferSize[0] == 0 || bufferSize[0] < particleManager.getParticleArrayDataSize())
-                {
-                    GLES20.glBufferData(GLES20.GL_ARRAY_BUFFER, particleManager.getParticleArrayDataSize(),
-                            particleVertexDataBuffer, GLES20.GL_STATIC_DRAW);
-                }
-                else
-                {
-                    GLES20.glBufferSubData(GLES20.GL_ARRAY_BUFFER, 0, particleManager.getParticleArrayDataSize(), particleVertexDataBuffer);
-                }
+                GLES20.glBufferSubData(GLES20.GL_ARRAY_BUFFER, 0, particleManager.getParticleArrayDataSize(), vertexBuffer);
 
                 // Pass float x, y and z
-                GLES20.glVertexAttribPointer(aParticlePositionLocation, 3, GLES20.GL_FLOAT, false, 12, 0);
+                GLES20.glVertexAttribPointer(aParticlePositionLocation, 3, GLES20.GL_FLOAT, false, PARTICLE_STRIDE, 0);
             }
             else
             {
                 // Pass float x, y and z
-                GLES20.glVertexAttribPointer(aParticlePositionLocation, 3, GLES20.GL_FLOAT, false, 12, particleVertexDataBuffer);
+                GLES20.glVertexAttribPointer(aParticlePositionLocation, 3, GLES20.GL_FLOAT, false, PARTICLE_STRIDE, vertexBuffer);
             }
 
             // Pass view matrix
