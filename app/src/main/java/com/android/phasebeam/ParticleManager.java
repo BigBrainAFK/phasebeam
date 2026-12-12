@@ -10,8 +10,10 @@ public class ParticleManager
     static final int Z = 2;
     static final int PROPERTY_COUNT = 3;
 
-    // Length of one simulation step the movement values were made for
-    static final float REFERENCE_FRAME_MS = 66.0f;
+    // Length of one simulation step of the original. Its root() returned 66, which RenderScript
+    // (JB to M, rsContext.cpp) turned into a vsync divider: (66 + 15) / 16 = every 5th vsync,
+    // so 5 * 16.67 ms = 83.3 ms per step (12 steps per second) on the 60 Hz phones of the time.
+    static final float REFERENCE_FRAME_MS = 5 * 1000.0f / 60.0f;
 
     private final Random random = new Random();
 
