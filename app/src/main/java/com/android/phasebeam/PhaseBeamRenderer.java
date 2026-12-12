@@ -234,10 +234,10 @@ public class PhaseBeamRenderer implements GLSurfaceView.Renderer
             particleManager.tickXOffset();
             drawBackground();
 
-            // Update and draw dots
+            // Update and draw beams and dots, in the order the original drew them
             particleManager.updateParticles(deltaMs);
-            drawParticle(particleManager.getParticleData(), dotQuadData, dotVertexBuffer, dotVboId, dotTextureId);
             drawParticle(particleManager.getBeamData(), beamQuadData, beamVertexBuffer, beamVboId, beamTextureId);
+            drawParticle(particleManager.getParticleData(), dotQuadData, dotVertexBuffer, dotVboId, dotTextureId);
         }
     //endregion
 
