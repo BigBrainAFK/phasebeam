@@ -18,7 +18,8 @@ public class ParticleManager
     private final Random random = new Random();
 
     //region Particle data
-        private final int particleCount = 26;
+        // DOT_COUNT of the original, for the dots and the beams
+        private final int particleCount = 28;
         private final int particleArrayLength = particleCount * PROPERTY_COUNT;
         private final int particleArrayDataSize = particleArrayLength * 4;
         private final float[] particleData = new float[particleArrayLength];
@@ -78,18 +79,18 @@ public class ParticleManager
         {
             final int index = i * PROPERTY_COUNT;
 
-            p[index + X] = boundRandom(-1.25f, 1.25f);
+            // Dots start right of the screen center, the xOffset shift of the shader moves them left
+            // (more the bigger they are)
+            p[index + X] = boundRandom(0.0f, 3.0f);
             p[index + Y] = boundRandom(-1.25f, 1.25f);
 
             float z;
 
+            // Same order as the original: its "else if (i < 4)" random 10 .. 20 branch came after
+            // "i < 7" and never ran, so dots 3 .. 6 are all 25
             if (i < 3)
             {
                 z = 14.0f;
-            }
-            else if (i < 4)
-            {
-                z = boundRandom(10.0f, 20.0f);
             }
             else if (i < 7)
             {
@@ -168,7 +169,7 @@ public class ParticleManager
                 if (p[index + Y] > 1.25f)
                 {
                     p[index + Y] = -1.25f;
-                    p[index + X] = boundRandom(-1.25f, 1.25f);
+                    p[index + X] = boundRandom(0.0f, 3.0f);
                 }
                 else
                 {
