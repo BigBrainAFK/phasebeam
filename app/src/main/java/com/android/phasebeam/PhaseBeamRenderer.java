@@ -24,7 +24,7 @@ import javax.microedition.khronos.opengles.GL10;
 
 public class PhaseBeamRenderer implements GLSurfaceView.Renderer
 {
-    public String TAG = "PhaseBeamRenderer";
+    private static final String TAG = "PhaseBeamRenderer";
 
     // Longest frame step the simulation will take (two steps of the original). Anything longer
     // (screen was off, wallpaper was hidden, the GL thread got stalled) is treated as this long,
@@ -82,7 +82,7 @@ public class PhaseBeamRenderer implements GLSurfaceView.Renderer
         private int uParticleMVPMatrixLocation;
         private int uParticleScaleLocation;
         private int uParticleXOffsetLocation;
-        private int uParticleTextureLocaiton;
+        private int uParticleTextureLocation;
     //endregion
 
     public PhaseBeamRenderer(Context context)
@@ -112,12 +112,11 @@ public class PhaseBeamRenderer implements GLSurfaceView.Renderer
             GLES20.glEnable(GLES20.GL_BLEND);
             GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE);
 
-            try {
-                setupBackground();
+            // Called on first start and every time the EGL context was lost: everything GL side
+            // has to be recreated, the particle state itself lives on.
+            setupBackground();
 
-                setupParticles();
-            }
-            catch (Exception ignored) {}
+            setupParticles();
 
             resetFrameTimer = true;
         }
@@ -206,25 +205,19 @@ public class PhaseBeamRenderer implements GLSurfaceView.Renderer
             Log.d(TAG, "background color location: " + aBackgroundColorLocation);
             Log.d(TAG, "background offset location: " + uBackgroundXOffsetLocation);
 
-            // Create VBO and upload vertex data
-            int[] buffers = new int[1];
-            GLES20.glGenBuffers(1, buffers, 0);
-            backgroundVboId = buffers[0];
-
             if (USE_VBO)
             {
+                int[] buffers = new int[1];
+                GLES20.glGenBuffers(1, buffers, 0);
+                backgroundVboId = buffers[0];
+
                 // Upload once, the background never changes
                 backgroundVertexBuffer.position(0);
                 GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, backgroundVboId);
                 GLES20.glBufferData(GLES20.GL_ARRAY_BUFFER, BackgroundManager.vertexDataSize,
                         backgroundVertexBuffer, GLES20.GL_STATIC_DRAW);
+                GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0);
             }
-
-            // position
-            GLES20.glEnableVertexAttribArray(aBackgroundPositionLocation);
-
-            // color
-            GLES20.glEnableVertexAttribArray(aBackgroundColorLocation);
         }
 
         private void setupParticles()
@@ -236,29 +229,25 @@ public class PhaseBeamRenderer implements GLSurfaceView.Renderer
             uParticleMVPMatrixLocation = GLES20.glGetUniformLocation(particleProgramId, "uMVPMatrix");
             uParticleScaleLocation = GLES20.glGetUniformLocation(particleProgramId, "uScaleSize");
             uParticleXOffsetLocation = GLES20.glGetUniformLocation(particleProgramId, "uXOffset");
-            uParticleTextureLocaiton = GLES20.glGetUniformLocation(particleProgramId, "uTexture");
+            uParticleTextureLocation = GLES20.glGetUniformLocation(particleProgramId, "uTexture");
 
             Log.d(TAG, "particle position location: " + aParticlePositionLocation);
             Log.d(TAG, "particle matrix location: " + uParticleMVPMatrixLocation);
             Log.d(TAG, "particle scale location: " + uParticleScaleLocation);
             Log.d(TAG, "particle offset location: " + uParticleXOffsetLocation);
-            Log.d(TAG, "particle texture location: " + uParticleTextureLocaiton);
-
-            // Create VBO and upload vertex data
-            int[] buffers = new int[2];
-            GLES20.glGenBuffers(2, buffers, 0);
+            Log.d(TAG, "particle texture location: " + uParticleTextureLocation);
 
             // Load particle texture
             dotTextureId = loadTexture(R.drawable.dot);
             beamTextureId = loadTexture(R.drawable.beam);
 
-            // Create particle VBO
-            dotVboId = buffers[0];
-            beamVboId = buffers[1];
-
-
             if (USE_VBO)
             {
+                int[] buffers = new int[2];
+                GLES20.glGenBuffers(2, buffers, 0);
+                dotVboId = buffers[0];
+                beamVboId = buffers[1];
+
                 // Allocate storage once, it is refilled with glBufferSubData every frame
                 dotVertexBuffer.position(0);
                 dotVertexBuffer.put(particleManager.getParticleData()).position(0);
@@ -271,10 +260,8 @@ public class PhaseBeamRenderer implements GLSurfaceView.Renderer
                 GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, beamVboId);
                 GLES20.glBufferData(GLES20.GL_ARRAY_BUFFER, particleManager.getParticleArrayDataSize(),
                         beamVertexBuffer, GLES20.GL_DYNAMIC_DRAW);
+                GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0);
             }
-
-            // Pass float x, y and z
-            GLES20.glEnableVertexAttribArray(aParticlePositionLocation);
         }
 
         private void drawBackground()
@@ -303,11 +290,19 @@ public class PhaseBeamRenderer implements GLSurfaceView.Renderer
                 backgroundVertexBuffer.position(0);
             }
 
+            GLES20.glEnableVertexAttribArray(aBackgroundPositionLocation);
+            GLES20.glEnableVertexAttribArray(aBackgroundColorLocation);
+
             // xOffset
             GLES20.glUniform1f(uBackgroundXOffsetLocation, particleManager.backgroundXOffset);
 
             // Draw the vertices
             GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, BackgroundManager.vertexCount);
+
+            // Vertex attribute arrays are global state, not per program: don't leave them enabled
+            // for the particle program (they would point at the wrong data there)
+            GLES20.glDisableVertexAttribArray(aBackgroundPositionLocation);
+            GLES20.glDisableVertexAttribArray(aBackgroundColorLocation);
         }
 
         private void drawParticle(float[] particleData, FloatBuffer vertexBuffer, int vboId, int textureId)
@@ -332,6 +327,8 @@ public class PhaseBeamRenderer implements GLSurfaceView.Renderer
                 GLES20.glVertexAttribPointer(aParticlePositionLocation, 3, GLES20.GL_FLOAT, false, PARTICLE_STRIDE, vertexBuffer);
             }
 
+            GLES20.glEnableVertexAttribArray(aParticlePositionLocation);
+
             // Pass view matrix
             GLES20.glUniformMatrix4fv(uParticleMVPMatrixLocation, 1, false, mvpMatrix, 0);
 
@@ -344,35 +341,47 @@ public class PhaseBeamRenderer implements GLSurfaceView.Renderer
             // Bind particle texture
             GLES20.glActiveTexture(GLES20.GL_TEXTURE0);
             GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, textureId);
-            GLES20.glUniform1i(uParticleTextureLocaiton, 0);
+            GLES20.glUniform1i(uParticleTextureLocation, 0);
 
             GLES20.glDrawArrays(GLES20.GL_POINTS, 0, particleManager.getParticleCount());
+
+            GLES20.glDisableVertexAttribArray(aParticlePositionLocation);
+
+            if (USE_VBO)
+            {
+                GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0);
+            }
         }
     //endregion
 
     //region OpenGL helper functions
-        private int setupProgram(int vertexShaderResourceId, int fragmentShaderResourceId1)
+        private int setupProgram(int vertexShaderResourceId, int fragmentShaderResourceId)
         {
             String vertexShaderSource = loadShaderSource(context.getResources(), vertexShaderResourceId);
-            String fragmentShaderSource = loadShaderSource(context.getResources(), fragmentShaderResourceId1);
+            String fragmentShaderSource = loadShaderSource(context.getResources(), fragmentShaderResourceId);
 
             int vertexShader = compileShader(GLES20.GL_VERTEX_SHADER, vertexShaderSource);
             int fragmentShader = compileShader(GLES20.GL_FRAGMENT_SHADER, fragmentShaderSource);
 
-            int tempStore = GLES20.glCreateProgram();
-            GLES20.glAttachShader(tempStore, vertexShader);
-            GLES20.glAttachShader(tempStore, fragmentShader);
-            GLES20.glLinkProgram(tempStore);
+            int program = GLES20.glCreateProgram();
+            GLES20.glAttachShader(program, vertexShader);
+            GLES20.glAttachShader(program, fragmentShader);
+            GLES20.glLinkProgram(program);
+
+            // The program keeps them alive, flag them for deletion together with it
+            GLES20.glDeleteShader(vertexShader);
+            GLES20.glDeleteShader(fragmentShader);
 
             int[] linkStatus = new int[1];
-            GLES20.glGetProgramiv(tempStore, GLES20.GL_LINK_STATUS, linkStatus, 0);
+            GLES20.glGetProgramiv(program, GLES20.GL_LINK_STATUS, linkStatus, 0);
             if (linkStatus[0] == 0)
             {
-                String error = GLES20.glGetProgramInfoLog(tempStore);
+                String error = GLES20.glGetProgramInfoLog(program);
+                GLES20.glDeleteProgram(program);
                 throw new RuntimeException("Program linking failed: " + error);
             }
 
-            return tempStore;
+            return program;
         }
 
         private int compileShader(int type, String source)

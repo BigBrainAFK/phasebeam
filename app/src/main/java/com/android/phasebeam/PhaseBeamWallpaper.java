@@ -71,7 +71,11 @@ public class PhaseBeamWallpaper extends GLWallpaperService
         @Override
         public void onOffsetsChanged(float xOffset, float yOffset, float xOffsetStep,
                                      float yOffsetStep, int xPixelOffset, int yPixelOffset) {
-            renderer.setOffset(xOffset, yOffset, xPixelOffset, yPixelOffset);
+            // No renderer when the device has no OpenGL ES 2.0
+            if (renderer != null)
+            {
+                renderer.setOffset(xOffset, yOffset, xPixelOffset, yPixelOffset);
+            }
         }
     }
 }
